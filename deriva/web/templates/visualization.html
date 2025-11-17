@@ -1,0 +1,389 @@
+{% extends "base.html" %}
+
+{% block title %}Drift Visualization{% endblock %}
+{% block nav_viz %}active{% endblock %}
+{% block page_title %}Drift Graph Visualization{% endblock %}
+
+{% block extra_css %}
+<style>
+    #drift-graph {
+        width: 100%;
+        height: 600px;
+        background: var(--bg-secondary);
+        border-radius: 12px;
+        position: relative;
+    }
+
+    .graph-controls {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 10;
+        display: flex;
+        gap: 10px;
+    }
+
+    .legend {
+        position: absolute;
+        bottom: 20px;
+        left: 20px;
+        z-index: 10;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 15px;
+        border-radius: 8px;
+    }
+
+    .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+
+    .legend-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+    }
+
+    .node-info {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        z-index: 10;
+        background: rgba(0, 0, 0, 0.9);
+        padding: 15px 20px;
+        border-radius: 8px;
+        max-width: 300px;
+        display: none;
+    }
+
+    .node-info.active {
+        display: block;
+    }
+
+    .node-info h4 {
+        margin: 0 0 10px 0;
+        color: var(--primary);
+    }
+
+    .node-info p {
+        margin: 5px 0;
+        font-size: 0.9rem;
+    }
+</style>
+{% endblock %}
+
+{% block header_actions %}
+    <button class="btn btn-secondary" onclick="resetView()">
+        <span class="icon">🔄</span> Reset View
+    </button>
+    <button class="btn btn-secondary" onclick="downloadGraph()">
+        <span class="icon">📥</span> Download SVG
+    </button>
+{% endblock %}
+
+{% block content %}
+    <div class="card">
+        <div class="card-header">
+            <h3>Semantic Drift Graph</h3>
+            <p class="help-text">Interactive visualization of how concepts drift from your seeds</p>
+        </div>
+        <div class="card-body">
+            <div id="drift-graph">
+                <div class="graph-controls">
+                    <button class="btn btn-icon" onclick="zoomIn()" title="Zoom In">🔍+</button>
+                    <button class="btn btn-icon" onclick="zoomOut()" title="Zoom Out">🔍-</button>
+                </div>
+
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: #60a5fa;"></div>
+                        <span>Seed Concepts (Distance 0)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: #fbbf24;"></div>
+                        <span>Drift Level 1</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: #34d399;"></div>
+                        <span>Drift Level 2</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: #f87171;"></div>
+                        <span>Drift Level 3</span>
+                    </div>
+                </div>
+
+                <div class="node-info" id="node-info">
+                    <h4 id="node-title">-</h4>
+                    <p><strong>Distance:</strong> <span id="node-distance">-</span></p>
+                    <p><strong>Interestingness:</strong> <span id="node-interest">-</span></p>
+                    <p><strong>Connections:</strong> <span id="node-connections">-</span></p>
+                </div>
+
+                <svg id="graph-svg"></svg>
+            </div>
+        </div>
+    </div>
+
+    <div class="card-grid">
+        <div class="card">
+            <div class="card-header">
+                <h3>Recent Drift Paths</h3>
+            </div>
+            <div class="card-body">
+                <div id="drift-paths" class="drift-paths">
+                    <div class="empty-state">No drift paths yet. Run a session to see results.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3>Graph Statistics</h3>
+            </div>
+            <div class="card-body">
+                <div class="stats-list">
+                    <div class="stat-item-row">
+                        <span class="label">Total Nodes:</span>
+                        <span class="value" id="graph-nodes">0</span>
+                    </div>
+                    <div class="stat-item-row">
+                        <span class="label">Total Edges:</span>
+                        <span class="value" id="graph-edges">0</span>
+                    </div>
+                    <div class="stat-item-row">
+                        <span class="label">Max Distance:</span>
+                        <span class="value" id="graph-max-distance">0</span>
+                    </div>
+                    <div class="stat-item-row">
+                        <span class="label">Avg. Degree:</span>
+                        <span class="value" id="graph-avg-degree">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+let simulation;
+let svg, g;
+let nodes = [], links = [];
+
+document.addEventListener('DOMContentLoaded', () => {
+    initializeGraph();
+    loadGraphData();
+});
+
+function initializeGraph() {
+    const container = document.getElementById('drift-graph');
+    const width = container.clientWidth;
+    const height = 600;
+
+    svg = d3.select('#graph-svg')
+        .attr('width', width)
+        .attr('height', height);
+
+    g = svg.append('g');
+
+    // Add zoom behavior
+    const zoom = d3.zoom()
+        .scaleExtent([0.1, 4])
+        .on('zoom', (event) => {
+            g.attr('transform', event.transform);
+        });
+
+    svg.call(zoom);
+
+    // Create force simulation
+    simulation = d3.forceSimulation()
+        .force('link', d3.forceLink().id(d => d.id).distance(100))
+        .force('charge', d3.forceManyBody().strength(-300))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(30));
+}
+
+async function loadGraphData() {
+    // For MVP, create sample data
+    // In production, this would fetch from /api/drift/graph
+    nodes = [
+        { id: 'whale_comm', label: 'Whale Communication', distance: 0, interest: 0.7 },
+        { id: 'bioacoustics', label: 'Bioacoustics', distance: 1, interest: 0.6 },
+        { id: 'sonar', label: 'Sonar Engineering', distance: 2, interest: 0.5 },
+        { id: 'morse', label: 'Morse Code', distance: 2, interest: 0.4 },
+        { id: 'acoustics', label: 'Underwater Acoustics', distance: 2, interest: 0.6 },
+        { id: 'hydrophone', label: 'Hydrophone Recording', distance: 3, interest: 0.5 },
+    ];
+
+    links = [
+        { source: 'whale_comm', target: 'bioacoustics' },
+        { source: 'bioacoustics', target: 'sonar' },
+        { source: 'bioacoustics', target: 'acoustics' },
+        { source: 'sonar', target: 'morse' },
+        { source: 'acoustics', target: 'hydrophone' },
+    ];
+
+    renderGraph();
+    updateGraphStats();
+}
+
+function renderGraph() {
+    // Clear existing
+    g.selectAll('*').remove();
+
+    // Color scale based on distance
+    const colorScale = d3.scaleOrdinal()
+        .domain([0, 1, 2, 3])
+        .range(['#60a5fa', '#fbbf24', '#34d399', '#f87171']);
+
+    // Draw links
+    const link = g.append('g')
+        .selectAll('line')
+        .data(links)
+        .enter().append('line')
+        .attr('stroke', '#4b5563')
+        .attr('stroke-width', 2)
+        .attr('stroke-opacity', 0.6);
+
+    // Draw nodes
+    const node = g.append('g')
+        .selectAll('circle')
+        .data(nodes)
+        .enter().append('circle')
+        .attr('r', d => 8 + d.interest * 12)
+        .attr('fill', d => colorScale(d.distance))
+        .attr('stroke', '#fff')
+        .attr('stroke-width', 2)
+        .style('cursor', 'pointer')
+        .on('mouseover', handleNodeHover)
+        .on('mouseout', handleNodeOut)
+        .call(d3.drag()
+            .on('start', dragstarted)
+            .on('drag', dragged)
+            .on('end', dragended));
+
+    // Add labels
+    const labels = g.append('g')
+        .selectAll('text')
+        .data(nodes)
+        .enter().append('text')
+        .text(d => d.label)
+        .attr('font-size', 11)
+        .attr('fill', '#e5e7eb')
+        .attr('text-anchor', 'middle')
+        .attr('dy', -15)
+        .style('pointer-events', 'none');
+
+    // Update positions on simulation tick
+    simulation.nodes(nodes);
+    simulation.force('link').links(links);
+
+    simulation.on('tick', () => {
+        link
+            .attr('x1', d => d.source.x)
+            .attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x)
+            .attr('y2', d => d.target.y);
+
+        node
+            .attr('cx', d => d.x)
+            .attr('cy', d => d.y);
+
+        labels
+            .attr('x', d => d.x)
+            .attr('y', d => d.y);
+    });
+
+    simulation.alpha(1).restart();
+}
+
+function handleNodeHover(event, d) {
+    const info = document.getElementById('node-info');
+    info.classList.add('active');
+
+    document.getElementById('node-title').textContent = d.label;
+    document.getElementById('node-distance').textContent = d.distance;
+    document.getElementById('node-interest').textContent = d.interest.toFixed(2);
+
+    const connections = links.filter(l =>
+        l.source.id === d.id || l.target.id === d.id
+    ).length;
+    document.getElementById('node-connections').textContent = connections;
+
+    // Highlight connected nodes
+    d3.select(event.target)
+        .transition()
+        .duration(200)
+        .attr('r', d => (8 + d.interest * 12) * 1.5);
+}
+
+function handleNodeOut(event, d) {
+    document.getElementById('node-info').classList.remove('active');
+
+    d3.select(event.target)
+        .transition()
+        .duration(200)
+        .attr('r', d => 8 + d.interest * 12);
+}
+
+function dragstarted(event, d) {
+    if (!event.active) simulation.alphaTarget(0.3).restart();
+    d.fx = d.x;
+    d.fy = d.y;
+}
+
+function dragged(event, d) {
+    d.fx = event.x;
+    d.fy = event.y;
+}
+
+function dragended(event, d) {
+    if (!event.active) simulation.alphaTarget(0);
+    d.fx = null;
+    d.fy = null;
+}
+
+function updateGraphStats() {
+    document.getElementById('graph-nodes').textContent = nodes.length;
+    document.getElementById('graph-edges').textContent = links.length;
+
+    const maxDistance = Math.max(...nodes.map(n => n.distance));
+    document.getElementById('graph-max-distance').textContent = maxDistance;
+
+    const avgDegree = (links.length * 2 / nodes.length).toFixed(2);
+    document.getElementById('graph-avg-degree').textContent = avgDegree;
+}
+
+function zoomIn() {
+    svg.transition().call(d3.zoom().scaleBy, 1.3);
+}
+
+function zoomOut() {
+    svg.transition().call(d3.zoom().scaleBy, 0.7);
+}
+
+function resetView() {
+    svg.transition().call(
+        d3.zoom().transform,
+        d3.zoomIdentity
+    );
+}
+
+function downloadGraph() {
+    const svgData = document.getElementById('graph-svg').outerHTML;
+    const blob = new Blob([svgData], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'drift-graph.svg';
+    link.click();
+
+    showToast('Graph downloaded', 'success');
+}
+</script>
+{% endblock %}

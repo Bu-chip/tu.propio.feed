@@ -107,11 +107,31 @@ pip install -r requirements.txt
 # Install Playwright browsers
 playwright install chromium
 
-# Initialize database
-python -m deriva.storage.database init
+# Initialize Deriva
+python -m deriva init
 ```
 
-### Basic Usage
+### Option 1: Web Interface (Recommended)
+
+```bash
+# Start the web interface
+python -m deriva web
+
+# Open in browser: http://127.0.0.1:8000
+```
+
+**Features:**
+- 🖥️ Beautiful dark theme dashboard
+- 📊 Real-time statistics and monitoring
+- ⚙️ Visual configuration controls
+- 📝 Activity logs with filtering
+- 🔀 Interactive drift graph visualization (D3.js)
+- 🔄 Live session updates via WebSocket
+- 📥 CSV export functionality
+
+See [WEB_INTERFACE.md](WEB_INTERFACE.md) for detailed documentation.
+
+### Option 2: Command Line Interface
 
 ```bash
 # Run single drift session (manual mode)
@@ -119,9 +139,6 @@ python -m deriva run --manual
 
 # Run with custom chaos level (0.0-1.0)
 python -m deriva run --chaos 0.7
-
-# Schedule automatic runs (every 24 hours)
-python -m deriva schedule --interval 24h
 
 # View recent activity
 python -m deriva logs --recent

@@ -356,6 +356,24 @@ def init(ctx):
     console.print("   3. View activity logs: deriva logs --recent\n")
 
 
+@cli.command()
+@click.option("--host", default="127.0.0.1", help="Host to bind to")
+@click.option("--port", default=8000, help="Port to bind to")
+@click.option("--reload", is_flag=True, help="Enable auto-reload")
+@click.pass_context
+def web(ctx, host, port, reload):
+    """Start the web interface."""
+    import uvicorn
+    from deriva.web.app import create_app
+
+    console.print(f"\n[bold cyan]🌊 Starting Deriva Web Interface[/bold cyan]\n")
+    console.print(f"   URL: [bold]http://{host}:{port}[/bold]\n")
+    console.print("   Press CTRL+C to stop\n")
+
+    app = create_app()
+    uvicorn.run(app, host=host, port=port, reload=reload)
+
+
 def main():
     """Main entry point."""
     cli(obj={})

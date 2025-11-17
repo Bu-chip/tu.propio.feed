@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+
+{% block title %}Configuration{% endblock %}
+{% block nav_config %}active{% endblock %}
+{% block page_title %}Configuration{% endblock %}
+
+{% block header_actions %}
+    <button class="btn btn-primary" onclick="saveConfig()">
+        <span class="icon">💾</span> Save Configuration
+    </button>
+{% endblock %}
+
+{% block content %}
+    <div class="card-grid">
+        <!-- Drift Settings -->
+        <div class="card">
+            <div class="card-header">
+                <h3>Semantic Drift Settings</h3>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="chaos-level">Chaos Level</label>
+                    <div class="slider-container">
+                        <input type="range" id="chaos-level" min="0" max="1" step="0.1" value="0.5" oninput="updateChaosDisplay(this.value)">
+                        <div class="slider-labels">
+                            <span>Conservative (0.0)</span>
+                            <span id="chaos-display">0.5</span>
+                            <span>Chaotic (1.0)</span>
+                        </div>
+                    </div>
+                    <p class="help-text">Higher values = more random drift, lower values = closer to seeds</p>
+                </div>
+
+                <div class="form-group">
+                    <label for="drift-distance-min">Drift Distance (Graph Hops)</label>
+                    <div class="input-group">
+                        <input type="number" id="drift-distance-min" min="1" max="5" value="2" class="input-field">
+                        <span class="separator">to</span>
+                        <input type="number" id="drift-distance-max" min="1" max="5" value="3" class="input-field">
+                    </div>
+                    <p class="help-text">Number of hops in knowledge graph (2-3 recommended)</p>
+                </div>
+
+                <div class="form-group">
+                    <label for="concepts-per-session">Concepts per Session</label>
+                    <input type="number" id="concepts-per-session" min="1" max="20" value="5" class="input-field">
+                    <p class="help-text">How many tangential concepts to generate</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- YouTube Settings -->
+        <div class="card">
+            <div class="card-header">
+                <h3>YouTube Settings</h3>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="youtube-enabled" checked>
+                        <span>Enable YouTube Injection</span>
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label for="videos-per-query">Videos per Query</label>
+                    <input type="number" id="videos-per-query" min="1" max="5" value="2" class="input-field">
+                    <p class="help-text">How many videos to watch per search query</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Watch Time Range (seconds)</label>
+                    <div class="input-group">
+                        <input type="number" id="min-watch-time" min="5" max="300" value="12" class="input-field">
+                        <span class="separator">to</span>
+                        <input type="number" id="max-watch-time" min="10" max="300" value="75" class="input-field">
+                    </div>
+                    <p class="help-text">Random watch time for each video</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schedule Settings -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Schedule Settings</h3>
+        </div>
+        <div class="card-body">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="schedule-frequency">Frequency</label>
+                    <select id="schedule-frequency" class="input-field">
+                        <option value="manual">Manual Only</option>
+                        <option value="1h">Every Hour</option>
+                        <option value="6h">Every 6 Hours</option>
+                        <option value="24h" selected>Every 24 Hours</option>
+                        <option value="7d">Every Week</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Preferred Hours (24h format)</label>
+                    <div id="preferred-hours" class="hours-selector">
+                        <!-- Will be populated by JS -->
+                    </div>
+                    <p class="help-text">Select hours when drift can run (e.g., only nights)</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Advanced Settings -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Advanced Settings</h3>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="headless-mode">
+                    <span>Headless Mode (Not Recommended)</span>
+                </label>
+                <p class="help-text">Run browser in background (more detectable)</p>
+            </div>
+
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="debug-mode">
+                    <span>Debug Mode</span>
+                </label>
+                <p class="help-text">Enable verbose logging</p>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    loadConfig();
+    createHoursSelector();
+});
+
+async function loadConfig() {
+    try {
+        const response = await fetch('/api/config');
+        const data = await response.json();
+
+        // Drift settings
+        document.getElementById('chaos-level').value = data.drift.chaos_level;
+        updateChaosDisplay(data.drift.chaos_level);
+        document.getElementById('drift-distance-min').value = data.drift.drift_distance[0];
+        document.getElementById('drift-distance-max').value = data.drift.drift_distance[1];
+        document.getElementById('concepts-per-session').value = data.drift.concepts_per_session;
+
+        // YouTube settings
+        document.getElementById('youtube-enabled').checked = data.platforms.youtube.enabled;
+        document.getElementById('videos-per-query').value = data.platforms.youtube.videos_per_query;
+        document.getElementById('min-watch-time').value = data.platforms.youtube.min_watch_time;
+        document.getElementById('max-watch-time').value = data.platforms.youtube.max_watch_time;
+
+        // Schedule settings
+        document.getElementById('schedule-frequency').value = data.schedule.frequency;
+
+        // Mark preferred hours
+        data.schedule.preferred_hours.forEach(hour => {
+            const checkbox = document.getElementById(`hour-${hour}`);
+            if (checkbox) checkbox.checked = true;
+        });
+
+    } catch (error) {
+        console.error('Error loading config:', error);
+        showToast('Error loading configuration', 'error');
+    }
+}
+
+async function saveConfig() {
+    try {
+        // Get preferred hours
+        const preferredHours = [];
+        for (let i = 0; i < 24; i++) {
+            const checkbox = document.getElementById(`hour-${i}`);
+            if (checkbox && checkbox.checked) {
+                preferredHours.push(i);
+            }
+        }
+
+        const config = {
+            chaos_level: parseFloat(document.getElementById('chaos-level').value),
+            drift_distance: [
+                parseInt(document.getElementById('drift-distance-min').value),
+                parseInt(document.getElementById('drift-distance-max').value)
+            ],
+            concepts_per_session: parseInt(document.getElementById('concepts-per-session').value),
+            youtube_enabled: document.getElementById('youtube-enabled').checked,
+            videos_per_query: parseInt(document.getElementById('videos-per-query').value),
+            schedule_frequency: document.getElementById('schedule-frequency').value,
+        };
+
+        const response = await fetch('/api/config', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(config)
+        });
+
+        if (response.ok) {
+            showToast('Configuration saved successfully', 'success');
+        } else {
+            showToast('Error saving configuration', 'error');
+        }
+    } catch (error) {
+        console.error('Error saving config:', error);
+        showToast('Error saving configuration', 'error');
+    }
+}
+
+function updateChaosDisplay(value) {
+    document.getElementById('chaos-display').textContent = parseFloat(value).toFixed(1);
+}
+
+function createHoursSelector() {
+    const container = document.getElementById('preferred-hours');
+
+    for (let i = 0; i < 24; i++) {
+        const label = document.createElement('label');
+        label.className = 'hour-checkbox';
+        label.innerHTML = `
+            <input type="checkbox" id="hour-${i}">
+            <span>${i.toString().padStart(2, '0')}:00</span>
+        `;
+        container.appendChild(label);
+    }
+}
+</script>
+{% endblock %}

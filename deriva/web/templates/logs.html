@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block title %}Activity Logs{% endblock %}
+{% block nav_logs %}active{% endblock %}
+{% block page_title %}Activity Logs{% endblock %}
+
+{% block header_actions %}
+    <button class="btn btn-secondary" onclick="exportLogs()">
+        <span class="icon">📥</span> Export CSV
+    </button>
+    <button class="btn btn-secondary" onclick="refreshLogs()">
+        <span class="icon">🔄</span> Refresh
+    </button>
+{% endblock %}
+
+{% block content %}
+    <!-- Statistics Overview -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Statistics Overview</h3>
+            <div class="tab-buttons">
+                <button class="tab-btn active" onclick="loadStats(7)">7 Days</button>
+                <button class="tab-btn" onclick="loadStats(30)">30 Days</button>
+                <button class="tab-btn" onclick="loadStats(90)">90 Days</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="stats-grid large">
+                <div class="stat-card">
+                    <div class="stat-icon">📊</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="total-activities">0</div>
+                        <div class="stat-label">Total Activities</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">✅</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="successful-activities">0</div>
+                        <div class="stat-label">Successful</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🧠</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="unique-concepts">0</div>
+                        <div class="stat-label">Unique Concepts</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📱</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="platforms-used">0</div>
+                        <div class="stat-label">Platforms</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📅</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="active-days">0</div>
+                        <div class="stat-label">Active Days</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Activity Logs Table -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Recent Activity</h3>
+            <div class="filters">
+                <select id="platform-filter" class="input-field small" onchange="filterLogs()">
+                    <option value="all">All Platforms</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="reddit">Reddit</option>
+                    <option value="google">Google</option>
+                </select>
+                <input type="text" id="search-filter" class="input-field small" placeholder="Search..." oninput="filterLogs()">
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="activity-table">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Platform</th>
+                            <th>Concept</th>
+                            <th>Query</th>
+                            <th>Action</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logs-table-body">
+                        <tr>
+                            <td colspan="6" class="loading-cell">Loading logs...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <button class="btn btn-small" onclick="loadLogs(0)">First</button>
+                <button class="btn btn-small" onclick="loadMore()">Load More</button>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentLogs = [];
+let currentLimit = 50;
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadStats(7);
+    loadLogs(currentLimit);
+});
+
+async function loadStats(days) {
+    try {
+        const response = await fetch(`/api/logs/stats?days=${days}`);
+        const data = await response.json();
+
+        document.getElementById('total-activities').textContent = data.total_activities || 0;
+        document.getElementById('successful-activities').textContent = data.successful_activities || 0;
+        document.getElementById('unique-concepts').textContent = data.unique_concepts || 0;
+        document.getElementById('platforms-used').textContent = data.platforms_used || 0;
+        document.getElementById('active-days').textContent = data.active_days || 0;
+
+        // Update active tab
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        event.target.classList.add('active');
+
+    } catch (error) {
+        console.error('Error loading stats:', error);
+    }
+}
+
+async function loadLogs(limit) {
+    try {
+        const response = await fetch(`/api/logs/recent?limit=${limit}`);
+        const data = await response.json();
+
+        currentLogs = data.logs;
+        renderLogs(currentLogs);
+
+    } catch (error) {
+        console.error('Error loading logs:', error);
+        document.getElementById('logs-table-body').innerHTML =
+            '<tr><td colspan="6" class="error-cell">Error loading logs</td></tr>';
+    }
+}
+
+function renderLogs(logs) {
+    const tbody = document.getElementById('logs-table-body');
+
+    if (logs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No logs found</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = logs.map(log => {
+        const time = new Date(log.timestamp).toLocaleString();
+        const statusIcon = log.success ? '✅' : '❌';
+        const statusClass = log.success ? 'success' : 'error';
+
+        return `
+            <tr>
+                <td class="time-cell">${time}</td>
+                <td><span class="platform-badge platform-${log.platform}">${log.platform}</span></td>
+                <td class="concept-cell">${log.concept || '-'}</td>
+                <td class="query-cell">${log.query || '-'}</td>
+                <td>${log.action}</td>
+                <td class="status-cell ${statusClass}">${statusIcon}</td>
+            </tr>
+        `;
+    }).join('');
+}
+
+function filterLogs() {
+    const platformFilter = document.getElementById('platform-filter').value;
+    const searchFilter = document.getElementById('search-filter').value.toLowerCase();
+
+    let filtered = currentLogs;
+
+    // Filter by platform
+    if (platformFilter !== 'all') {
+        filtered = filtered.filter(log => log.platform === platformFilter);
+    }
+
+    // Filter by search
+    if (searchFilter) {
+        filtered = filtered.filter(log =>
+            (log.concept && log.concept.toLowerCase().includes(searchFilter)) ||
+            (log.query && log.query.toLowerCase().includes(searchFilter))
+        );
+    }
+
+    renderLogs(filtered);
+}
+
+function loadMore() {
+    currentLimit += 50;
+    loadLogs(currentLimit);
+}
+
+function refreshLogs() {
+    loadLogs(currentLimit);
+    showToast('Logs refreshed', 'info');
+}
+
+function exportLogs() {
+    window.open('/api/logs/export?format=csv', '_blank');
+    showToast('Exporting logs...', 'info');
+}
+</script>
+{% endblock %}

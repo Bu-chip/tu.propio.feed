@@ -1,0 +1,380 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block header_actions %}
+    <button id="btn-start-drift" class="btn btn-primary" onclick="startDriftSession()">
+        <span class="icon">▶️</span> Start Drift
+    </button>
+    <button id="btn-stop-drift" class="btn btn-secondary" onclick="stopDriftSession()" style="display: none;">
+        <span class="icon">⏹️</span> Stop
+    </button>
+{% endblock %}
+
+{% block content %}
+    <!-- Status Cards -->
+    <div class="card-grid">
+        <div class="card status-card">
+            <div class="card-header">
+                <h3>Current Status</h3>
+                <span class="status-badge" id="status-badge">Idle</span>
+            </div>
+            <div class="card-body">
+                <div class="status-info">
+                    <div class="info-item">
+                        <span class="label">Last Run:</span>
+                        <span class="value" id="last-run-time">Never</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Next Run:</span>
+                        <span class="value" id="next-run-time">Not scheduled</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Chaos Level:</span>
+                        <span class="value">
+                            <span id="chaos-level-value">0.5</span>
+                            <span class="chaos-indicator">
+                                <span class="chaos-bar" id="chaos-bar" style="width: 50%;"></span>
+                            </span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card stats-card">
+            <div class="card-header">
+                <h3>Statistics (7 days)</h3>
+            </div>
+            <div class="card-body">
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-value" id="stat-activities">0</div>
+                        <div class="stat-label">Activities</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="stat-concepts">0</div>
+                        <div class="stat-label">Unique Concepts</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="stat-platforms">0</div>
+                        <div class="stat-label">Platforms</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="stat-days">0</div>
+                        <div class="stat-label">Active Days</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Current Seeds & Drifted Concepts -->
+    <div class="card-grid">
+        <div class="card">
+            <div class="card-header">
+                <h3>Current Seed Concepts</h3>
+                <button class="btn-icon" onclick="refreshSeeds()">🔄</button>
+            </div>
+            <div class="card-body">
+                <div id="seeds-list" class="tags-list">
+                    <div class="loading">Loading seeds...</div>
+                </div>
+                <div class="card-actions">
+                    <input type="text" id="new-seed-input" placeholder="Add new seed..." class="input-field">
+                    <button class="btn btn-small" onclick="addSeed()">Add</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3>Recently Drifted Concepts</h3>
+            </div>
+            <div class="card-body">
+                <div id="drifted-concepts-list" class="tags-list">
+                    <div class="empty-state">No recent drift sessions</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Session Log (Real-time) -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Session Activity</h3>
+            <button class="btn-icon" onclick="clearSessionLog()">🗑️</button>
+        </div>
+        <div class="card-body">
+            <div id="session-log" class="session-log">
+                <div class="log-entry info">
+                    <span class="timestamp">[System]</span>
+                    <span class="message">Waiting for drift session...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Load initial data
+document.addEventListener('DOMContentLoaded', () => {
+    loadStatus();
+    loadSeeds();
+
+    // Connect WebSocket for real-time updates
+    connectWebSocket();
+
+    // Refresh status every 5 seconds
+    setInterval(loadStatus, 5000);
+});
+
+async function loadStatus() {
+    try {
+        const response = await fetch('/api/status');
+        const data = await response.json();
+
+        // Update status
+        updateStatus(data);
+
+        // Update stats
+        updateStats(data.statistics);
+
+        // Update chaos level
+        updateChaosLevel(data.settings.chaos_level);
+
+    } catch (error) {
+        console.error('Error loading status:', error);
+    }
+}
+
+function updateStatus(data) {
+    const statusBadge = document.getElementById('status-badge');
+    const statusDot = document.getElementById('global-status-dot');
+    const statusText = document.getElementById('global-status-text');
+
+    if (data.is_running) {
+        statusBadge.textContent = 'Running';
+        statusBadge.className = 'status-badge running';
+        statusDot.className = 'status-dot running';
+        statusText.textContent = 'Running';
+
+        document.getElementById('btn-start-drift').style.display = 'none';
+        document.getElementById('btn-stop-drift').style.display = 'inline-flex';
+    } else {
+        statusBadge.textContent = 'Idle';
+        statusBadge.className = 'status-badge idle';
+        statusDot.className = 'status-dot idle';
+        statusText.textContent = 'Idle';
+
+        document.getElementById('btn-start-drift').style.display = 'inline-flex';
+        document.getElementById('btn-stop-drift').style.display = 'none';
+    }
+
+    // Update next run time
+    const nextRun = document.getElementById('next-run-time');
+    if (data.next_run) {
+        const date = new Date(data.next_run);
+        nextRun.textContent = date.toLocaleString();
+    } else {
+        nextRun.textContent = 'Not scheduled';
+    }
+}
+
+function updateStats(stats) {
+    document.getElementById('stat-activities').textContent = stats.total_activities || 0;
+    document.getElementById('stat-concepts').textContent = stats.unique_concepts || 0;
+    document.getElementById('stat-platforms').textContent = stats.platforms_used || 0;
+    document.getElementById('stat-days').textContent = stats.active_days || 0;
+}
+
+function updateChaosLevel(level) {
+    document.getElementById('chaos-level-value').textContent = level.toFixed(1);
+    document.getElementById('chaos-bar').style.width = (level * 100) + '%';
+}
+
+async function loadSeeds() {
+    try {
+        const response = await fetch('/api/seeds');
+        const data = await response.json();
+
+        const seedsList = document.getElementById('seeds-list');
+        seedsList.innerHTML = '';
+
+        if (data.seeds.length === 0) {
+            seedsList.innerHTML = '<div class="empty-state">No seeds yet. Add some!</div>';
+            return;
+        }
+
+        data.seeds.forEach(seed => {
+            const tag = document.createElement('span');
+            tag.className = 'tag';
+            tag.innerHTML = `
+                ${seed}
+                <button class="tag-remove" onclick="removeSeed('${seed}')">×</button>
+            `;
+            seedsList.appendChild(tag);
+        });
+    } catch (error) {
+        console.error('Error loading seeds:', error);
+    }
+}
+
+async function addSeed() {
+    const input = document.getElementById('new-seed-input');
+    const seed = input.value.trim();
+
+    if (!seed) return;
+
+    try {
+        const response = await fetch('/api/seeds', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({seed})
+        });
+
+        if (response.ok) {
+            input.value = '';
+            loadSeeds();
+            showToast('Seed added successfully', 'success');
+        }
+    } catch (error) {
+        console.error('Error adding seed:', error);
+        showToast('Error adding seed', 'error');
+    }
+}
+
+async function removeSeed(seed) {
+    try {
+        const response = await fetch(`/api/seeds/${encodeURIComponent(seed)}`, {
+            method: 'DELETE'
+        });
+
+        if (response.ok) {
+            loadSeeds();
+            showToast('Seed removed', 'success');
+        }
+    } catch (error) {
+        console.error('Error removing seed:', error);
+        showToast('Error removing seed', 'error');
+    }
+}
+
+async function startDriftSession() {
+    try {
+        const response = await fetch('/api/drift/start', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({})
+        });
+
+        if (response.ok) {
+            showToast('Drift session started', 'success');
+            addSessionLog('info', 'Drift session started');
+        }
+    } catch (error) {
+        console.error('Error starting drift:', error);
+        showToast('Error starting drift', 'error');
+    }
+}
+
+async function stopDriftSession() {
+    try {
+        const response = await fetch('/api/drift/stop', {
+            method: 'POST'
+        });
+
+        if (response.ok) {
+            showToast('Drift session stopped', 'warning');
+            addSessionLog('warning', 'Drift session stopped by user');
+        }
+    } catch (error) {
+        console.error('Error stopping drift:', error);
+    }
+}
+
+function refreshSeeds() {
+    loadSeeds();
+    showToast('Seeds refreshed', 'info');
+}
+
+function clearSessionLog() {
+    const sessionLog = document.getElementById('session-log');
+    sessionLog.innerHTML = '<div class="log-entry info"><span class="timestamp">[System]</span><span class="message">Log cleared</span></div>';
+}
+
+function addSessionLog(type, message) {
+    const sessionLog = document.getElementById('session-log');
+    const entry = document.createElement('div');
+    entry.className = `log-entry ${type}`;
+
+    const now = new Date().toLocaleTimeString();
+    entry.innerHTML = `
+        <span class="timestamp">[${now}]</span>
+        <span class="message">${message}</span>
+    `;
+
+    sessionLog.appendChild(entry);
+    sessionLog.scrollTop = sessionLog.scrollHeight;
+}
+
+// WebSocket connection for real-time updates
+let ws;
+function connectWebSocket() {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+    ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        handleWebSocketMessage(data);
+    };
+
+    ws.onclose = () => {
+        console.log('WebSocket closed, reconnecting...');
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+function handleWebSocketMessage(data) {
+    switch(data.type) {
+        case 'session_started':
+            addSessionLog('success', 'Session started');
+            loadStatus();
+            break;
+        case 'session_update':
+            addSessionLog('info', data.message);
+            if (data.concepts) {
+                updateDriftedConcepts(data.concepts);
+            }
+            break;
+        case 'session_completed':
+            addSessionLog('success', 'Session completed successfully');
+            loadStatus();
+            break;
+        case 'session_error':
+            addSessionLog('error', `Error: ${data.error}`);
+            loadStatus();
+            break;
+        case 'seed_added':
+        case 'seed_removed':
+            loadSeeds();
+            break;
+    }
+}
+
+function updateDriftedConcepts(concepts) {
+    const list = document.getElementById('drifted-concepts-list');
+    list.innerHTML = '';
+
+    concepts.forEach(concept => {
+        const tag = document.createElement('span');
+        tag.className = 'tag tag-drifted';
+        tag.textContent = concept;
+        list.appendChild(tag);
+    });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Deriva{% endblock %} - Semantic Drift System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="logo">
+                <h1>🌊 DERIVA</h1>
+                <p class="tagline">Break Your Filter Bubble</p>
+            </div>
+
+            <nav class="main-nav">
+                <a href="/" class="nav-item {% block nav_dashboard %}{% endblock %}">
+                    <span class="icon">📊</span>
+                    <span class="label">Dashboard</span>
+                </a>
+                <a href="/config" class="nav-item {% block nav_config %}{% endblock %}">
+                    <span class="icon">⚙️</span>
+                    <span class="label">Configuration</span>
+                </a>
+                <a href="/logs" class="nav-item {% block nav_logs %}{% endblock %}">
+                    <span class="icon">📝</span>
+                    <span class="label">Activity Logs</span>
+                </a>
+                <a href="/visualization" class="nav-item {% block nav_viz %}{% endblock %}">
+                    <span class="icon">🔀</span>
+                    <span class="label">Drift Graph</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="status-indicator">
+                    <span class="status-dot" id="global-status-dot"></span>
+                    <span class="status-text" id="global-status-text">Idle</span>
+                </div>
+                <p class="version">v0.1.0</p>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="page-header">
+                <h2>{% block page_title %}Dashboard{% endblock %}</h2>
+                <div class="header-actions">
+                    {% block header_actions %}{% endblock %}
+                </div>
+            </header>
+
+            <div class="content">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container"></div>
+
+    <!-- Scripts -->
+    <script src="/static/js/main.js"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
